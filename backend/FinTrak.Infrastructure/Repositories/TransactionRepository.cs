@@ -100,6 +100,23 @@ public class TransactionRepository(FinTrakDbContext db) : ITransactionRepository
             .Where(t => t.UserId == userId && plaidTransactionIds.Contains(t.PlaidTransactionId))
             .ToDictionaryAsync(t => t.PlaidTransactionId!, cancellationToken);
 
+    public async Task<List<Transaction>> GetFingerprintCandidatesAsync(Guid userId, IEnumerable<Guid> accountIds, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default) =>
+        await _db.Transactions
+            .Where(t => t.UserId == userId
+                        && accountIds.Contains(t.AccountId)
+                        && t.Date >= fromDate
+                        && t.Date <= toDate)
+            .ToListAsync(cancellationToken);
+
+    public async Task<List<Transaction>> GetFingerprintCandidatesAsync(Guid userId, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default) =>
+        await _db.Transactions
+            .Where(t => t.UserId == userId
+                        && t.Date >= fromDate
+                        && t.Date <= toDate)
+            .ToListAsync(cancellationToken);
+
+    
+
     public async Task AddAsync(Transaction transaction, CancellationToken cancellationToken = default)
     {
         _db.Transactions.Add(transaction);

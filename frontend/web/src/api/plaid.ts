@@ -4,6 +4,7 @@ export interface PlaidItemSummary {
   id: string
   institutionName: string
   status: string
+  errorCode: string | null
 }
 
 export const plaidApi = {
@@ -11,7 +12,7 @@ export const plaidApi = {
    * Create a Plaid Link token, used to initialize the frontend Link widget for connecting a new bank
    * @throws {ApiError} if the request fails
    */
-  getLinkToken: () => api.post<{ link_token: string }>('/plaid/link-token'),
+  getLinkToken: (plaidItemId: string) => api.post<{ link_token: string }>(`/plaid/link-token/${plaidItemId}`),
 
   /**
    * Exchange a public token from a completed Plaid Link flow for a permanent access token

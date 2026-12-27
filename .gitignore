@@ -16,3 +16,5 @@ obj/
 .vs/
 
 *.drawio
+# Local database backups (contain financial data)
+backups/

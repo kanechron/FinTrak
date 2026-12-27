@@ -65,4 +65,18 @@ namespace FinTrak.Core.Entities
         Loan = 2,
         Investment = 3
     }
+
+    /// <summary>
+    /// Used to represent and store a Plaid Account in memory for existence checking before saving an Account 
+    /// </summary>
+    public record PlaidAccount(
+        string PlaidAccountId,
+        string Name,
+        string? OfficialName,
+        string? Mask,
+        AccountType Type,
+        string? Subtype,
+        decimal? CurrentBalance,
+        decimal? AvailableBalance
+    );
 }

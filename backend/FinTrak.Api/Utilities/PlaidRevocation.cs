@@ -4,9 +4,7 @@ using Going.Plaid;
 namespace FinTrak.Api.Utilities
 {
     /// <summary>
-    /// Shared logic for revoking a Plaid access token. Treats an already-revoked
-    /// item (ITEM_NOT_FOUND) as success, since the desired end state — no live
-    /// Plaid connection — is already true in that case.
+    /// Shared logic for revoking a Plaid access token. Treats an already-revoked item (ITEM_NOT_FOUND) as success, since the desired end state — no live Plaid connection — is already true in that case.
     /// </summary>
     public static class PlaidRevocation
     {

@@ -28,6 +28,11 @@ namespace FinTrak.Core.Entities;
         public string MerchantName { get; set; } = string.Empty;
 
         /// <summary>
+        /// Plaid's identifier for the merchant entity associated with transaction. Occasionally null for unknown merchants.
+        /// </summary>
+        public string? MerchantEntityId { get; set; }
+
+        /// <summary>
         /// When true, Plaid Modified-sync events must not overwrite <see cref="MerchantName"/>/<see cref="MerchantNameNormalized"/> —
         /// a rule action has deliberately set them. Flip back to false to allow the next sync to overwrite it again.
         /// </summary>
@@ -92,3 +97,34 @@ namespace FinTrak.Core.Entities;
         Reports = 4
     }
 
+    /// <summary>
+    /// Used to represent and store an incoming new transaction from Plaid in memory before mapping to a local object.
+    /// </summary>
+    public record IncomingTransaction(
+            string PlaidTransactionId,
+            string PlaidAccountId,
+            decimal Amount,
+            DateOnly Date,
+            bool IsPending,
+            string RawName,
+            string MerchantName,
+            string? MerchantEntityId,
+            string? PendingTransactionId,
+            string? CategoryPrimary,
+            string? CategoryDetailed);
+
+    /// <summary>
+    /// Used to represent and store an incoming modified transaction from Plaid in memory before mapping to a local object.
+    /// </summary>
+    public record ModifiedTransaction(
+        string PlaidTransactionId,
+            string PlaidAccountId,
+            decimal Amount,
+            DateOnly Date,
+            bool IsPending,
+            string RawName,
+            string MerchantName,
+            string? MerchantEntityId,
+            string? PendingTransactionId,
+            string? CategoryPrimary,
+            string? CategoryDetailed);

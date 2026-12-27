@@ -17,7 +17,6 @@ using FinTrak.Core.Interfaces.Repositories;
 using FinTrak.Core.Interfaces.Services;
 using FluentValidation;
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Identity;
 using FinTrak.Api.Validation;
 using System.Threading.Channels;
 using FinTrak.Infrastructure.EventHandlers;
@@ -126,6 +125,7 @@ builder.Services.AddScoped<INotificationBoxer, NotificationBoxer>();
 builder.Services.AddSingleton<ISyncRaceControlService, SyncRaceControlService>();
 builder.Services.AddScoped<AutoSyncService>();
 builder.Services.AddScoped<EmailSenderService>();
+builder.Services.AddScoped<SyncDedupService>();
 
 
 
@@ -146,6 +146,7 @@ builder.Services.AddScoped<ITransactionExclusionRepository, TransactionExclusion
 builder.Services.AddScoped<IPlaidSyncRepository, PlaidSyncRepository>();
 builder.Services.AddScoped<ISettingRepository, SettingRepository>();
 builder.Services.AddScoped<IPlaidSyncService, PlaidSyncService>();
+
 
 // -------------------------------------------------------------------------
 // Channels

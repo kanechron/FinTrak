@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { usePlaidLink } from 'react-plaid-link'
 import { plaidApi, type PlaidItemSummary } from '../../../api/plaid'
 import { overlayClass, cardClass, titleClass } from '../../../components/modals/modalTheme'
 import { useToast } from '../../../hooks/ToastProvider'
@@ -9,15 +10,67 @@ export default function Account() {
   const [pendingUnlink, setPendingUnlink] = useState<PlaidItemSummary | null>(null)
   const [unlinking, setUnlinking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Update-mode (reconnect) state: the item being reconnected and its link token
+  const [reconnecting, setReconnecting] = useState<PlaidItemSummary | null>(null)
+  const [linkToken, setLinkToken] = useState<string | null>(null)
+  const opened = useRef(false)
   const toast = useToast()
 
-  useEffect(() => {
-    plaidApi
+  function loadItems() {
+    return plaidApi
       .getItems()
       .then(setItems)
       .catch(() => setError('Could not load connected banks.'))
-      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadItems().finally(() => setLoading(false))
   }, [])
+
+  function resetReconnect() {
+    setReconnecting(null)
+    setLinkToken(null)
+    opened.current = false
+  }
+
+  // Update mode: the existing access token works again once Link succeeds, so the
+  // public token is ignored (no exchange). Syncing clears the item's error status.
+  const { open, ready } = usePlaidLink({
+    token: linkToken,
+    onSuccess: async () => {
+      const institutionName = reconnecting?.institutionName ?? 'Bank'
+      try {
+        await plaidApi.sync()
+        await loadItems()
+        toast.success({ title: 'Bank reconnected', content: institutionName })
+      } catch {
+        toast.error({ title: 'Reconnected, but sync failed', content: 'Try Sync again.' })
+      } finally {
+        resetReconnect()
+      }
+    },
+    onExit: resetReconnect,
+  })
+
+  // Open Link once the update-mode token is ready, guarded against StrictMode double-fire
+  useEffect(() => {
+    if (linkToken && ready && !opened.current) {
+      opened.current = true
+      open()
+    }
+  }, [linkToken, ready])
+
+  async function handleReconnect(item: PlaidItemSummary) {
+    if (reconnecting) return
+    setReconnecting(item)
+    try {
+      const { link_token } = await plaidApi.getLinkToken(item.id)
+      setLinkToken(link_token)
+    } catch {
+      toast.error({ title: 'Could not start reconnect', content: 'Please try again.' })
+      resetReconnect()
+    }
+  }
 
   async function handleUnlink() {
     if (!pendingUnlink) return
@@ -49,20 +102,36 @@ export default function Account() {
       {error && <p className="text-[12.5px] text-bad mb-3">{error}</p>}
 
       <div className="flex flex-col divide-y divide-line">
-        {items.map((item) => (
-          <div key={item.id} className="flex items-center justify-between py-3">
-            <div>
-              <p className="text-[13.5px] font-semibold text-ink">{item.institutionName}</p>
-              <p className="text-[12px] text-ink-3">{item.status}</p>
+        {items.map((item) => {
+          const needsReconnect = item.errorCode === 'ITEM_LOGIN_REQUIRED'
+          return (
+            <div key={item.id} className="flex items-center justify-between py-3">
+              <div>
+                <p className="text-[13.5px] font-semibold text-ink">{item.institutionName}</p>
+                <p className={`text-[12px] ${needsReconnect ? 'text-warn' : 'text-ink-3'}`}>
+                  {needsReconnect ? 'Login expired, reconnect to resume syncing' : item.status}
+                </p>
+              </div>
+              <div className="flex gap-1">
+                {needsReconnect && (
+                  <button
+                    onClick={() => handleReconnect(item)}
+                    disabled={reconnecting !== null}
+                    className="text-[12.5px] font-semibold text-ink hover:bg-ink/5 rounded-lg px-3 py-1.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {reconnecting?.id === item.id ? 'Reconnecting...' : 'Reconnect'}
+                  </button>
+                )}
+                <button
+                  onClick={() => setPendingUnlink(item)}
+                  className="text-[12.5px] font-semibold text-bad hover:bg-bad/10 rounded-lg px-3 py-1.5 transition-colors"
+                >
+                  Unlink
+                </button>
+              </div>
             </div>
-            <button
-              onClick={() => setPendingUnlink(item)}
-              className="text-[12.5px] font-semibold text-bad hover:bg-bad/10 rounded-lg px-3 py-1.5 transition-colors"
-            >
-              Unlink
-            </button>
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       {pendingUnlink && (

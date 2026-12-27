@@ -6,15 +6,13 @@ using System.Security.Claims;
 using Going.Plaid;
 using Microsoft.EntityFrameworkCore;
 using FinTrak.Core.Entities;
-using System.Text.RegularExpressions;
-using FinTrak.Core.Utilities;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Text.Json.Serialization;
 using FinTrak.Core.Interfaces.Events;
 using FinTrak.Core.Interfaces.Services;
-using FinTrak.Infrastructure.Services;
 using System.Threading.Channels;
-using Microsoft.EntityFrameworkCore.Internal;
+using FinTrak.Core.Interfaces.Repositories;
+using FinTrak.Core.Exceptions;
 
 namespace FinTrak.Api.Controllers
 {
@@ -22,32 +20,69 @@ namespace FinTrak.Api.Controllers
     /// Handles Plaid bank integration.
     ///
     /// Flow summary:
-    ///   1. POST /plaid/link-token      â€” creates a Plaid link token for the frontend Link UI
-    ///   2. POST /plaid/exchange-token  â€” exchanges the public token from Link for a permanent access token
-    ///   3. POST /plaid/sync            â€” syncs transactions for all linked items
+    ///   1. POST /plaid/link-token - creates a Plaid link token for the frontend Link UI
+    ///   2. POST /plaid/exchange-token - exchanges the public token from Link for a permanent access token
+    ///   3. POST /plaid/sync - syncs transactions for all linked items
     /// </summary>
     [ApiController]
     [Route("plaid")]
     [Authorize]
-    public class PlaidController(FinTrakDbContext db, ISyncRaceControlService sync, Channel<IRuleTriggerEvent> channel, IPlaidSyncService syncSvc) : ControllerBase
+    public class PlaidController(FinTrakDbContext db, Channel<IRuleTriggerEvent> channel, IPlaidSyncService syncSvc, IPlaidSyncRepository plaidSyncRepo, ILogger<PlaidController> logger) : ControllerBase
     {
         private readonly FinTrakDbContext _db = db;
         private readonly Channel<IRuleTriggerEvent> _channel = channel;
         private readonly IPlaidSyncService _syncSvc = syncSvc;
+        private readonly IPlaidSyncRepository _plaidSyncRepo = plaidSyncRepo;
+        private readonly ILogger<PlaidController> _logger = logger;
 
 
         private Guid GetUserId() =>
             Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
 
+        #region Linking
         /// <summary>
         /// Creates a Plaid link token for the frontend Link UI.
         /// The frontend passes this token to Plaid's Link widget to initiate the bank connection flow.
         /// </summary>
-        [HttpPost("link-token")]
-        public async Task<IActionResult> CreateLinkToken([FromServices] PlaidClient plaid)
+        /// <remarks>
+        /// <b>Pipelines:<br/></b>
+        /// Connecting New Bank <i>(itemId missing)</i> <br/>
+        /// Reconnecting Expired Bank <i>(itemId present)</i>
+        /// </remarks>
+        [HttpPost("link-token/{itemId?}")]
+        public async Task<IActionResult> CreateLinkToken([FromServices] PlaidClient plaid, Guid? itemId)
         {
-            var response = await plaid.LinkTokenCreateAsync(new Going.Plaid.Link.LinkTokenCreateRequest
+            var response = new Going.Plaid.Link.LinkTokenCreateResponse();
+            if (itemId != null)
+            {
+                var accToken = await _plaidSyncRepo.GetAccessToken(GetUserId(), itemId);
+                response = await plaid.LinkTokenCreateAsync(new Going.Plaid.Link.LinkTokenCreateRequest
+                {
+                    User = new Going.Plaid.Entity.LinkTokenCreateRequestUser
+                    {
+                        ClientUserId = GetUserId().ToString()
+                    },
+                    ClientName = "FinTrak",
+                    AccessToken = accToken,
+                    Products = null,
+                    Language = Going.Plaid.Entity.Language.English,
+                    CountryCodes = [Going.Plaid.Entity.CountryCode.Us],
+                    Webhook = "https://fintrak.org/api/plaid/webhook",
+                    Transactions = new Going.Plaid.Entity.LinkTokenTransactions { DaysRequested = 730 }
+                });
+
+                if (response.Error != null)
+                {
+                    _logger.LogWarning("Plaid token creation failed: {ErrorCode} {ErrorMessage} (request {RequestId})",
+                    response.Error.ErrorCode, response.Error.ErrorMessage, response.Error.RequestId);
+                    throw new PlaidApiException("Couldn't connect your bank. Please try again.", response.Error.ErrorCode.ToString());
+                }
+
+                return Ok(new { link_token = response.LinkToken });
+            }
+
+            response = await plaid.LinkTokenCreateAsync(new Going.Plaid.Link.LinkTokenCreateRequest
             {
                 User = new Going.Plaid.Entity.LinkTokenCreateRequestUser
                 {
@@ -59,15 +94,17 @@ namespace FinTrak.Api.Controllers
                 CountryCodes = [Going.Plaid.Entity.CountryCode.Us],
                 Webhook = "https://fintrak.org/api/plaid/webhook",
                 Transactions = new Going.Plaid.Entity.LinkTokenTransactions { DaysRequested = 730 }
-
             });
 
             if (response.Error != null)
-                return StatusCode(500, response.Error.ErrorMessage);
+            {
+                _logger.LogWarning("Plaid token creation failed: {ErrorCode} {ErrorMessage} (request {RequestId})",
+                response.Error.ErrorCode, response.Error.ErrorMessage, response.Error.RequestId);
+                throw new PlaidApiException("Couldn't connect your bank. Please try again.", response.Error.ErrorCode.ToString());
+            }
 
             return Ok(new { link_token = response.LinkToken });
         }
-
 
         /// <summary>
         /// Exchanges a public token from Plaid Link for a permanent access token.
@@ -86,7 +123,11 @@ namespace FinTrak.Api.Controllers
                 });
 
             if (exchangeResponse.Error != null)
-                return StatusCode(500, exchangeResponse.Error.ErrorMessage);
+            {
+                _logger.LogWarning("Plaid token exchange failed: {ErrorCode} {ErrorMessage} (request {RequestId})",
+                    exchangeResponse.Error.ErrorCode, exchangeResponse.Error.ErrorMessage, exchangeResponse.Error.RequestId);
+                throw new PlaidApiException("Couldn't connect your bank. Please try again.", exchangeResponse.Error.ErrorCode?.ToString());
+            }
 
             // Fetch institution details so we can store a human-readable name
             var itemResponse = await plaid.ItemGetAsync(
@@ -119,57 +160,16 @@ namespace FinTrak.Api.Controllers
 
             _db.PlaidItems.Add(plaidItem);
 
-            // Fetch and store the accounts under this item
-            var accountsResponse = await plaid.AccountsGetAsync(
-                new Going.Plaid.Accounts.AccountsGetRequest
-                {
-                    AccessToken = exchangeResponse.AccessToken
-                });
-
-            var incomingAccountIds = accountsResponse.Accounts.Select(a => a.AccountId).ToList();
-            var existingAccounts = await _db.Accounts
-            .IgnoreQueryFilters()
-            .Where(acc => incomingAccountIds.Contains(acc.PlaidAccountId))
-            .ToDictionaryAsync(acc => acc.PlaidAccountId);
-
-            foreach (var a in accountsResponse.Accounts)
-            {
-                existingAccounts.TryGetValue(a.AccountId, out var existingAccount);
-                if (existingAccount != null) continue;
-
-                _db.Accounts.Add(new Account
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = GetUserId(),
-                    PlaidItemId = plaidItem.Id,
-                    PlaidAccountId = a.AccountId,
-                    Name = a.Name,
-                    OfficialName = a.OfficialName,
-                    Mask = a.Mask ?? string.Empty,
-
-                    Type = a.Type switch
-                    {
-                        Going.Plaid.Entity.AccountType.Depository => Core.Entities.AccountType.Depository,
-                        Going.Plaid.Entity.AccountType.Credit => FinTrak.Core.Entities.AccountType.Credit,
-                        Going.Plaid.Entity.AccountType.Loan => FinTrak.Core.Entities.AccountType.Loan,
-                        Going.Plaid.Entity.AccountType.Investment => FinTrak.Core.Entities.AccountType.Investment,
-                        _ => FinTrak.Core.Entities.AccountType.Depository
-                    },
-                    Subtype = a.Subtype?.ToString(),
-                    CurrentBalance = (decimal?)a.Balances.Current,
-                    AvailableBalance = (decimal?)a.Balances.Available,
-                    BalanceLastUpdated = DateTime.UtcNow,
-                    CreatedAt = DateTime.UtcNow
-                });
-            }
 
             await _db.SaveChangesAsync();
 
             return Ok(new { item_id = plaidItem.Id });
         }
         public record ExchangeTokenRequest(string PublicToken);
+        #endregion
 
 
+        #region Syncing
         /// <summary>
         /// Syncs transactions for all of the user's linked Plaid items.
         /// Uses Plaid's cursor-based sync only fetches changes since the last sync.
@@ -186,7 +186,26 @@ namespace FinTrak.Api.Controllers
         }
 
         
+        [HttpPost("webhook")]
+        [AllowAnonymous]
+        public async Task<IActionResult> Webhook([FromBody] PlaidWebhookPayload payload, [FromServices] PlaidClient plaid, CancellationToken ct)
+        {
+            if (payload.WebhookType != "TRANSACTIONS") return Ok();
+            if (payload.WebhookCode is not ("INITIAL_UPDATE" or "HISTORICAL_UPDATE" or "SYNC_UPDATES_AVAILABLE")) return Ok();
 
+            var item = await _db.PlaidItems.FirstOrDefaultAsync(p => p.PlaidItemId == payload.ItemId, ct);
+            if (item == null) return Ok();
+
+            await _syncSvc.SyncAsync(item.UserId, ct);
+            await _db.SaveChangesAsync(ct);
+
+            return Ok();
+        }
+
+        #endregion
+
+
+        #region Managing Connections
         /// <summary>
         /// Lists the user's connected banks (Plaid items).
         /// </summary>
@@ -195,7 +214,7 @@ namespace FinTrak.Api.Controllers
         {
             var items = await _db.PlaidItems
                 .Where(p => p.UserId == GetUserId())
-                .Select(p => new { id = p.Id, institutionName = p.InstitutionName, status = p.Status.ToString() })
+                .Select(p => new { id = p.Id, institutionName = p.InstitutionName, status = p.Status.ToString(), errorCode = p.ErrorCode })
                 .ToListAsync(ct);
 
             return Ok(items);
@@ -229,21 +248,7 @@ namespace FinTrak.Api.Controllers
             return Ok();
         }
 
-        [HttpPost("webhook")]
-        [AllowAnonymous]
-        public async Task<IActionResult> Webhook([FromBody] PlaidWebhookPayload payload, [FromServices] PlaidClient plaid, CancellationToken ct)
-        {
-            if (payload.WebhookType != "TRANSACTIONS") return Ok();
-            if (payload.WebhookCode is not ("INITIAL_UPDATE" or "HISTORICAL_UPDATE" or "SYNC_UPDATES_AVAILABLE")) return Ok();
 
-            var item = await _db.PlaidItems.FirstOrDefaultAsync(p => p.PlaidItemId == payload.ItemId, ct);
-            if (item == null) return Ok();
-
-            await _syncSvc.SyncAsync(item.UserId, ct);
-            await _db.SaveChangesAsync(ct);
-
-            return Ok();
-        }
 
         [HttpPost("update-webhook")]
         public async Task<IActionResult> UpdateWebhook([FromServices] PlaidClient plaid, CancellationToken ct)
@@ -261,13 +266,11 @@ namespace FinTrak.Api.Controllers
 
             return Ok();
         }
-
-
         public record PlaidWebhookPayload(
         [property: JsonPropertyName("webhook_type")] string WebhookType,
         [property: JsonPropertyName("webhook_code")] string WebhookCode,
         [property: JsonPropertyName("item_id")] string ItemId
         );
-
+        #endregion
     }
 }

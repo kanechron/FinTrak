@@ -615,6 +615,9 @@ namespace FinTrak.Infrastructure.Migrations
                     b.Property<bool>("IsPending")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("MerchantEntityId")
+                        .HasColumnType("text");
+
                     b.Property<string>("MerchantName")
                         .IsRequired()
                         .HasColumnType("text");

@@ -1,6 +1,5 @@
 using FinTrak.Core.Entities;
 using Microsoft.EntityFrameworkCore;
-using SQLitePCL;
 
 namespace FinTrak.Infrastructure.Persistance
 {

@@ -22,10 +22,24 @@ public interface ITransactionRepository
 
     /// <summary>Fetches the user's non-deleted transactions matching <paramref name="plaidTransactionIds"/>, keyed by Plaid transaction ID.</summary>
     Task<Dictionary<string, Transaction>> GetByPlaidTransactionIdsAsync(Guid userId, IEnumerable<string?> plaidTransactionIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Fetches the user's non-deleted transactions on <paramref name="accountIds"/> dated between <paramref name="fromDate"/> and <paramref name="toDate"/> (inclusive), tracked.
+    /// Candidate pool for Plaid sync's fingerprint match; the matching itself happens in the service.
+    /// </summary>
+    Task<List<Transaction>> GetFingerprintCandidatesAsync(Guid userId, IEnumerable<Guid> accountIds, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Getches the user's non-deleted transactions dated between <paramref name="fromDate"/> and <paramref name="toDate"/> (inclusive), tracked.
+    /// Candidate pool for Plaid sync's fingerprint match; the matching itself happens in the service.
+    /// </summary>
+    Task<List<Transaction>> GetFingerprintCandidatesAsync(Guid userId, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default);
+
     Task AddAsync(Transaction transaction, CancellationToken cancellationToken = default);
 
     /// <summary>Stages a new transaction. Does not save, unlike <see cref="AddAsync"/>.</summary>
     void Add(Transaction transaction);
+    /// <summary>Saves staged transactions.</summary>
     Task SaveAsync(CancellationToken cancellationToken = default);
+    /// <summary>Clears change tracker.</summary>
     void ClearTracker();
 }
