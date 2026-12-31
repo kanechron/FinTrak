@@ -223,6 +223,13 @@ internal class FakeCategoryRepository(bool exists = true) : ICategoryRepository
     public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(exists);
 
+    // Same switch as ExistsAsync: either every id exists, or none of them do
+    public Task<(bool AllExist, List<Guid> missingIds)> ListExistsAsync(List<Guid> ids, CancellationToken cancellationToken = default) =>
+        Task.FromResult(exists ? (true, new List<Guid>()) : (false, ids.Distinct().ToList()));
+
+    public Task<Category> GetCategoryAsync(Guid id, CancellationToken ct = default) =>
+        Task.FromResult(new Category { Id = id });
+
     public Task<List<Category>> GetAllAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new List<Category>());
     public Task<List<Category>> GetParentsAsync(CancellationToken cancellationToken = default) =>
