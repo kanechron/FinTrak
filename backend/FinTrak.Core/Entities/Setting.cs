@@ -81,9 +81,7 @@ public enum NotificationMethod
 //     None = 0,
 // }
 
-/// <summary>
-/// The categories by which different notification triggers originate 
-/// </summary>
+
 // public enum NotificationSource
 // {
 //     None = 0,

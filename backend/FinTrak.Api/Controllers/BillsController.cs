@@ -2,32 +2,32 @@
 using FinTrak.Core.Entities;
 using FinTrak.Core.Interfaces.Repositories;
 using FinTrak.Core.Interfaces.Services;
-using AutoMapper;
-using FinTrak.Core.DTOs;
 using FinTrak.Api.Validation;
 using Going.Plaid.User;
+using FinTrak.Api.Mappings;
 
 namespace FinTrak.Api.Controllers
 {
-    public class BillsController(IBillRepository repo, IBillDetectionService billDetectionService, IMapper mapper, BillValidator validator) : ApiBaseController
+    public class BillsController(IBillRepository repo, IBillDetectionService billDetectionService, TransactionMapper<Transaction> tMapper, BillMapper<Bill> bMapper, BillValidator validator) : ApiBaseController
     {
         private readonly IBillRepository _repo = repo;
         private readonly IBillDetectionService _billDetectionService = billDetectionService;
-        private readonly IMapper _mapper = mapper;
+        private readonly TransactionMapper<Transaction> _tMapper = tMapper;
+        private readonly BillMapper<Bill> _bMapper = bMapper;
         private readonly BillValidator _validator = validator;
 
         [HttpGet("get-bills")]
         public async Task<IActionResult> GetBills(CancellationToken cancellationToken)
         {
             var bills = await _repo.GetByUserIdAsync(GetUserId(), cancellationToken);
-            return Ok(_mapper.Map<List<BillDto>>(bills));
+            return Ok(_bMapper.MapToDtoList(bills));
         }
 
         [HttpGet("get-bills-history")]
         public async Task<IActionResult> GetBillsHistory([FromQuery] Guid billId)
         {
          var billHistory = await _repo.GetBillHistoryAsync(GetUserId(), billId);
-         return Ok(_mapper.Map<List<TransactionDto>>(billHistory));
+         return Ok(_tMapper.MapToDtoList(billHistory));
         }
 
         [HttpPost("add-bill")]
