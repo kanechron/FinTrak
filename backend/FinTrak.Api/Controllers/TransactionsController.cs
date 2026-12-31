@@ -3,18 +3,18 @@ using FinTrak.Core.Entities;
 using FinTrak.Core.Utilities;
 using FinTrak.Core.Interfaces.Repositories;
 using FinTrak.Core.Interfaces.Services;
-using AutoMapper;
 using FinTrak.Core.DTOs;
 using FinTrak.Api.Validation;
 using Microsoft.AspNetCore.RateLimiting;
 using FinTrak.Core.Exceptions;
+using FinTrak.Api.Mappings;
 
 namespace FinTrak.Api.Controllers
 {
-    public class TransactionsController(ITransactionRepository repo, IMapper mapper, IPdfImportService pdfImportService, ITransactionNameMatchService tService, TransactionValidator tValidator, ISettingRepository setRepo) : ApiBaseController
+    public class TransactionsController(ITransactionRepository repo, TransactionMapper<Transaction> mapper, IPdfImportService pdfImportService, ITransactionNameMatchService tService, TransactionValidator tValidator, ISettingRepository setRepo) : ApiBaseController
     {
         private readonly ITransactionRepository _repo = repo;
-        private readonly IMapper _mapper = mapper;
+        private readonly TransactionMapper<Transaction> _mapper = mapper;
         private readonly IPdfImportService _pdfImportService = pdfImportService;
         private readonly ITransactionNameMatchService _tService = tService;
         private readonly TransactionValidator _tValidator = tValidator;
@@ -27,7 +27,7 @@ namespace FinTrak.Api.Controllers
             DateOnly toDate = DateOnly.TryParse(to, out var t) ? t : DateOnly.FromDateTime(DateTime.UtcNow);
 
             var transactions = await _repo.GetByUserIdAsync(GetUserId(), fromDate, toDate, cancellationToken);
-            return Ok(_mapper.Map<List<TransactionDto>>(transactions));
+            return Ok(_mapper.MapToDtoList(transactions));
         }
 
         [HttpGet("get-transactions-paginated")]
@@ -39,21 +39,21 @@ namespace FinTrak.Api.Controllers
 
             var pageSize = await _setRepo.GetByUserIdAsync(GetUserId(), cancellationToken) ?? throw new BadRequestException("User not found");
             var transactions = await _repo.GetPaginatedTransactions(GetUserId(), lastId, lastDate, fromDate, toDate, pageSize.TransactionPageSize, cancellationToken);
-            return Ok(_mapper.Map<List<TransactionDto>>(transactions));
+            return Ok(_mapper.MapToDtoList(transactions));
         }
 
         [HttpGet("get-transactions-by-category/{id}")]
         public async Task<IActionResult> GetTransactionsByCategory(Guid id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken)
         {
             var transactions = await _repo.GetByCategoryIdAsync(GetUserId(), id, from, to, cancellationToken);
-            return Ok(_mapper.Map<List<TransactionDto>>(transactions));
+            return Ok(_mapper.MapToDtoList(transactions));
         }
 
         [HttpGet("get-transactions-by-detailed-category/{id}")]
         public async Task<IActionResult> GetTransactionsByDetailedCategory(Guid id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken)
         {
             var transactions = await _repo.GetByDetailedCategoryIdAsync(GetUserId(), id, from, to, cancellationToken);
-            return Ok(_mapper.Map<List<TransactionDto>>(transactions));
+            return Ok(_mapper.MapToDtoList(transactions));
         }
 
         [HttpPost("add-transaction")]

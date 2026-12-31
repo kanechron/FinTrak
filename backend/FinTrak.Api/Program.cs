@@ -223,16 +223,15 @@ builder.Services.AddSingleton(new AnthropicClient(builder.Configuration["Anthrop
 
 
 // -------------------------------------------------------------------------
-// AutoMapper
+// Mappings
 // -------------------------------------------------------------------------
-builder.Services.AddAutoMapper(cfg =>
-{
-    cfg.AddProfile<FinTrak.Api.Mappings.TransactionProfile>();
-    cfg.AddProfile<FinTrak.Api.Mappings.BillProfile>();
-    cfg.AddProfile<FinTrak.Api.Mappings.GoalProfile>();
-    cfg.AddProfile<FinTrak.Api.Mappings.CategoryProfile>();
-    cfg.AddProfile<FinTrak.Api.Mappings.AccountProfile>();
-});
+
+builder.Services.AddScoped<FinTrak.Api.Mappings.TransactionMapper<Transaction>>();
+builder.Services.AddScoped<FinTrak.Api.Mappings.BillMapper<Bill>>();
+builder.Services.AddScoped<FinTrak.Api.Mappings.AccountMapper<Account>>();
+builder.Services.AddScoped<FinTrak.Api.Mappings.GoalMapper<Goal>>();
+builder.Services.AddScoped<FinTrak.Api.Mappings.CategoryMapper<Category>>();
+
 
 
 

@@ -2,16 +2,15 @@
 using FinTrak.Core.Entities;
 using FinTrak.Core.Interfaces.Repositories;
 using FinTrak.Core.Interfaces.Services;
-using AutoMapper;
-using FinTrak.Core.DTOs;
 using FinTrak.Api.Validation;
+using FinTrak.Api.Mappings;
 
 namespace FinTrak.Api.Controllers
 {
-    public class GoalsController(IAccountRepository accountRepo, IMapper mapper, GoalValidator validator, IGoalsService goals) : ApiBaseController
+    public class GoalsController(IAccountRepository accountRepo, GoalMapper<Goal> mapper, GoalValidator validator, IGoalsService goals) : ApiBaseController
     {
         private readonly IAccountRepository _accountRepo = accountRepo;
-        private readonly IMapper _mapper = mapper;
+        private readonly GoalMapper<Goal> _mapper = mapper;
         private readonly GoalValidator _validator = validator;
         private readonly IGoalsService _goals = goals;
 
@@ -19,7 +18,7 @@ namespace FinTrak.Api.Controllers
         public async Task<IActionResult> GetGoals(CancellationToken cancellationToken)
         {
             var goals = await _goals.GetByUserIdAsync(GetUserId(), cancellationToken);
-            return Ok(_mapper.Map<List<GoalDto>>(goals));
+            return Ok(_mapper.MapToDtoList(goals));
         }
 
         [HttpPost("add-goal")]
