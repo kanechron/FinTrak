@@ -2,6 +2,7 @@ node_modules/
 .env
 .cloudflared/*.json
 .cloudflared/cert.pem
+TODO.md
 
 # Claude Code local settings
 .claude
